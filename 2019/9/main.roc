@@ -11,6 +11,9 @@ main! = |args| {
 	part_one = solve_part_one(args)?
 	echo!("Part One: ${part_one.to_str()}\n")
 
+	part_two = solve_part_two(args)?
+	echo!("Part Two: ${part_two.to_str()}\n")
+
 	Ok({})
 }
 
@@ -25,6 +28,16 @@ solve_part_one = |_args| {
 }
 
 expect solve_part_one([]) == Ok(3638931938)
+
+solve_part_two : List(Str) -> Try(I64, _)
+solve_part_two = |_args| {
+	program = parse_input(puzzle_input)?
+	machine = Machine.new(program).send([2])
+	output = run_until_done(machine)?
+	part_one = output.get(0) ? EmptyOutput
+
+	Ok(part_one)
+}
 
 ###############
 

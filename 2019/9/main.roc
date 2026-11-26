@@ -15,9 +15,16 @@ main! = |args| {
 }
 
 solve_part_one : List(Str) -> Try(I64, _)
-solve_part_one = |_| {
-	crash "TODO"
+solve_part_one = |_args| {
+	program = parse_input(puzzle_input)?
+	machine = Machine.new(program).send([1])
+	output = run_until_done(machine)?
+	part_one = output.get(0) ? EmptyOutput
+
+	Ok(part_one)
 }
+
+expect solve_part_one([]) == Ok(3638931938)
 
 ###############
 
@@ -101,6 +108,18 @@ InstructionHeader := {
 		modes = (Position, Position, Immediate) # 100 right-to-left
 		parse(10001) == Ok(InstructionHeader.({ opcode, modes }))
 	}
+
+	expect {
+		opcode = Input # 03
+		modes = (Relative, Position, Position) # 002 right-to-left
+		parse(203) == Ok(InstructionHeader.({ opcode, modes }))
+	}
+
+	expect {
+		opcode = Input # 03
+		modes = (Position, Position, Relative) # 200 right-to-left
+		parse(20003) == Ok(InstructionHeader.({ opcode, modes }))
+	}
 }
 
 Param := [Position(U64), Immediate(I64), Relative(I64)].{
@@ -117,14 +136,20 @@ Param := [Position(U64), Immediate(I64), Relative(I64)].{
 		Position(pos) => Ok(program.get(pos) ? InvalidAddr)
 		Relative(offset) => {
 			addr = (relative_base + offset).to_u64_try() ? InvalidAddr
-			Ok(program.get(addr) ? InvalidAddr)
+			Ok(program.get(addr) ? OOM)
 		}
 	}
 }
 
-WriteParam := [Position(U64)].{
-	parse : I64 -> Try(WriteParam, _)
-	parse = |int| Ok(Position(int.to_u64_try() ? InvalidPosition))
+WriteParam := [
+	Position(U64),
+	Relative(I64),
+].{
+	position : I64 -> Try(WriteParam, _)
+	position = |int| Ok(Position(int.to_u64_try() ? InvalidPosition))
+
+	relative : I64 -> WriteParam
+	relative = |int| Relative(int)
 }
 
 ParamMode := [Position, Immediate, Relative].{
@@ -179,11 +204,13 @@ Instruction := [
 		parse_write_param : U64 -> Try(WriteParam, _)
 		parse_write_param = |i| {
 			mode = get_param_mode(i)?
-			if (mode == Immediate)
-				return Err(ImmediateModeWriteParam)
+			param = program.get(pc + 1 + i) ? InvalidParamOffset
 
-			str = program.get(pc + 1 + i)?
-			WriteParam.parse(str)
+			match mode {
+				Immediate => Err(ImmediateModeWriteParam)
+				Position => WriteParam.position(param)
+				Relative => Ok(WriteParam.relative(param))
+			}
 		}
 
 		match header.opcode {
@@ -312,31 +339,42 @@ Machine := {
 			Ok(Continue(Machine.({ ..machine, pc: new_pc })))
 		}
 
+		resolve_write : WriteParam -> Try(U64, _)
+		resolve_write = |w| {
+			match w {
+				Position(pos) => Ok(pos)
+				Relative(offset) => (machine.relative_base + offset).to_u64_try()
+			}
+		}
+
 		match instruction {
-			Add(l, r, Position(w)) => {
+			Add(l, r, w) => {
 				left = l.resolve(machine)?
 				right = r.resolve(machine)?
 				val = left + right
 
-				new_program = program.set(w, val)?
+				write = resolve_write(w)?
+				new_program = program.set(write, val)?
 
 				continue({ ..machine, program: new_program })
 			}
 
-			Multiply(l, r, Position(w)) => {
+			Multiply(l, r, w) => {
 				left = l.resolve(machine)?
 				right = r.resolve(machine)?
 				val = left * right
 
-				new_program = program.set(w, val)?
+				write = resolve_write(w)?
+				new_program = program.set(write, val)?
 
 				continue({ ..machine, program: new_program })
 			}
 
-			Input(Position(w)) => {
+			Input(w) => {
 				val = input.get(0) ? MissingInput
 				new_input = input.drop_first(1)
-				new_program = program.set(w, val)?
+				write = resolve_write(w)?
+				new_program = program.set(write, val)?
 
 				continue({ ..machine, program: new_program, input: new_input })
 			}
@@ -362,22 +400,24 @@ Machine := {
 				jump_if(param == 0, dest)
 			}
 
-			LessThan(l, r, Position(w)) => {
+			LessThan(l, r, w) => {
 				left = l.resolve(machine)?
 				right = r.resolve(machine)?
 				val = if (left < right) 1 else 0
 
-				new_program = program.set(w, val)?
+				write = resolve_write(w)?
+				new_program = program.set(write, val)?
 
 				continue({ ..machine, program: new_program })
 			}
 
-			Equals(l, r, Position(w)) => {
+			Equals(l, r, w) => {
 				left = l.resolve(machine)?
 				right = r.resolve(machine)?
 				val = if (left == right) 1 else 0
 
-				new_program = program.set(w, val)?
+				write = resolve_write(w)?
+				new_program = program.set(write, val)?
 
 				continue({ ..machine, program: new_program })
 			}
@@ -409,7 +449,6 @@ Machine := {
 		)
 }
 
-## test helper
 run_until_done : Machine -> Try(List(I64), _)
 run_until_done = |machine| {
 	output = match machine.run()? {

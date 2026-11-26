@@ -508,7 +508,7 @@ Machine := {
 	}
 
 	## Give a machine new input, appending to any existing input
-
+	send : Machine, List(I64) -> Machine
 	send = |Machine.(machine), new_inputs| {
 		input = machine.input.concat(new_inputs)
 		Machine.({ ..machine, input })

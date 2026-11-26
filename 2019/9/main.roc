@@ -279,7 +279,7 @@ Machine := {
 		Machine.(
 			{
 				pc: 0,
-				program,
+				program: program.concat(List.repeat(0, 256)),
 				input: [],
 				output: [],
 				relative_base: 0,
@@ -407,4 +407,39 @@ Machine := {
 			Machine.({ ..machine, output: [] }),
 			machine.output,
 		)
+}
+
+## test helper
+run_until_done : Machine -> Try(List(I64), _)
+run_until_done = |machine| {
+	output = match machine.run()? {
+		Done(done) => done.drain().1
+		Paused(_) => return Err(Paused)
+	}
+
+	Ok(output)
+}
+
+expect {
+	program = parse_input("109,1,204,-1,1001,100,1,100,1008,100,16,101,1006,101,0,99")?
+	machine = Machine.new(program)
+	output = run_until_done(machine)?
+
+	output == [109, 1, 204, -1, 1001, 100, 1, 100, 1008, 100, 16, 101, 1006, 101, 0, 99]
+}
+
+expect {
+	program = parse_input("1102,34915192,34915192,7,4,7,99,0")?
+	machine = Machine.new(program)
+	output = run_until_done(machine)?
+
+	output == [1219070632396864]
+}
+
+expect {
+	program = parse_input("104,1125899906842624,99")?
+	machine = Machine.new(program)
+	output = run_until_done(machine)?
+
+	output == [1125899906842624]
 }

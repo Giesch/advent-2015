@@ -103,17 +103,22 @@ InstructionHeader := {
 	}
 }
 
-Param := [Position(U64), Immediate(I64)].{
+Param := [Position(U64), Immediate(I64), Relative(I64)].{
 	parse : I64, ParamMode -> Try(Param, _)
 	parse = |int, mode| match mode {
 		Immediate => Ok(Immediate(int))
 		Position => Ok(Position(int.to_u64_try() ? InvalidPosition))
+		Relative => Ok(Relative(int))
 	}
 
-	resolve : Param, List(I64) -> Try(I64, _)
-	resolve = |param, program| match param {
+	resolve : Param, { program : List(I64), relative_base : I64, .. } -> Try(I64, _)
+	resolve = |param, { program, relative_base, .. }| match param {
 		Immediate(val) => Ok(val)
 		Position(pos) => Ok(program.get(pos) ? InvalidAddr)
+		Relative(offset) => {
+			addr = (relative_base + offset).to_u64_try() ? InvalidAddr
+			Ok(program.get(addr) ? InvalidAddr)
+		}
 	}
 }
 
@@ -122,13 +127,14 @@ WriteParam := [Position(U64)].{
 	parse = |int| Ok(Position(int.to_u64_try() ? InvalidPosition))
 }
 
-ParamMode := [Position, Immediate].{
+ParamMode := [Position, Immediate, Relative].{
 	is_eq : _
 
 	parse : U64 -> Try(ParamMode, _)
 	parse = |int| match int {
 		0 => Ok(Position)
 		1 => Ok(Immediate)
+		2 => Ok(Relative)
 		other => Err(InvalidParamMode(other))
 	}
 }
@@ -308,8 +314,8 @@ Machine := {
 
 		match instruction {
 			Add(l, r, Position(w)) => {
-				left = l.resolve(program)?
-				right = r.resolve(program)?
+				left = l.resolve(machine)?
+				right = r.resolve(machine)?
 				val = left + right
 
 				new_program = program.set(w, val)?
@@ -318,8 +324,8 @@ Machine := {
 			}
 
 			Multiply(l, r, Position(w)) => {
-				left = l.resolve(program)?
-				right = r.resolve(program)?
+				left = l.resolve(machine)?
+				right = r.resolve(machine)?
 				val = left * right
 
 				new_program = program.set(w, val)?
@@ -336,29 +342,29 @@ Machine := {
 			}
 
 			Output(p) => {
-				param = p.resolve(program)?
+				param = p.resolve(machine)?
 				new_output = output.append(param)
 
 				continue({ ..machine, output: new_output })
 			}
 
 			JumpIfTrue(p, d) => {
-				param = p.resolve(program)?
-				dest = d.resolve(program)?.to_u64_try()?
+				param = p.resolve(machine)?
+				dest = d.resolve(machine)?.to_u64_try()?
 
 				jump_if(param != 0, dest)
 			}
 
 			JumpIfFalse(p, d) => {
-				param = p.resolve(program)?
-				dest = d.resolve(program)?.to_u64_try()?
+				param = p.resolve(machine)?
+				dest = d.resolve(machine)?.to_u64_try()?
 
 				jump_if(param == 0, dest)
 			}
 
 			LessThan(l, r, Position(w)) => {
-				left = l.resolve(program)?
-				right = r.resolve(program)?
+				left = l.resolve(machine)?
+				right = r.resolve(machine)?
 				val = if (left < right) 1 else 0
 
 				new_program = program.set(w, val)?
@@ -367,8 +373,8 @@ Machine := {
 			}
 
 			Equals(l, r, Position(w)) => {
-				left = l.resolve(program)?
-				right = r.resolve(program)?
+				left = l.resolve(machine)?
+				right = r.resolve(machine)?
 				val = if (left == right) 1 else 0
 
 				new_program = program.set(w, val)?
@@ -377,7 +383,7 @@ Machine := {
 			}
 
 			AdjustRelativeBase(p) => {
-				param = p.resolve(program)?
+				param = p.resolve(machine)?
 				relative_base = machine.relative_base + param
 
 				continue({ ..machine, relative_base })

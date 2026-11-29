@@ -77,7 +77,6 @@ OpCode := [
 
 		other => Err(InvalidOpCode(other))
 	}
-
 }
 
 InstructionHeader := {
@@ -135,7 +134,11 @@ InstructionHeader := {
 	}
 }
 
-Param := [Position(U64), Immediate(I64), Relative(I64)].{
+Param := [
+	Position(U64),
+	Immediate(I64),
+	Relative(I64),
+].{
 	parse : I64, ParamMode -> Try(Param, _)
 	parse = |int, mode| match mode {
 		Immediate => Ok(Immediate(int))
@@ -342,11 +345,13 @@ Machine := {
 	step = |Machine.({ pc, program, input, output, .. } as machine)| {
 		instruction = Instruction.parse(program, pc)?
 
+		continue : _ -> Try([Continue(Machine)], _)
 		continue = |properties| {
 			new_pc = pc + instruction.len()
 			Ok(Continue(Machine.({ ..properties, pc: new_pc })))
 		}
 
+		jump_if : Bool, U64 -> Try([Continue(Machine)], _)
 		jump_if = |condition, dest| {
 			new_pc = if (condition) dest else pc + instruction.len()
 			Ok(Continue(Machine.({ ..machine, pc: new_pc })))
@@ -356,7 +361,10 @@ Machine := {
 		resolve_write = |w| {
 			match w {
 				Position(pos) => Ok(pos)
-				Relative(offset) => (machine.relative_base + offset).to_u64_try()
+				Relative(offset) => {
+					addr = machine.relative_base + offset
+					addr.to_u64_try()
+				}
 			}
 		}
 
@@ -366,8 +374,8 @@ Machine := {
 				right = r.resolve(machine)?
 				val = left + right
 
-				write = resolve_write(w)?
-				new_program = program.set(write, val)?
+				write_addr = resolve_write(w)?
+				new_program = program.set(write_addr, val)?
 
 				continue({ ..machine, program: new_program })
 			}
@@ -377,8 +385,8 @@ Machine := {
 				right = r.resolve(machine)?
 				val = left * right
 
-				write = resolve_write(w)?
-				new_program = program.set(write, val)?
+				write_addr = resolve_write(w)?
+				new_program = program.set(write_addr, val)?
 
 				continue({ ..machine, program: new_program })
 			}
@@ -386,8 +394,9 @@ Machine := {
 			Input(w) => {
 				val = input.get(0) ? MissingInput
 				new_input = input.drop_first(1)
-				write = resolve_write(w)?
-				new_program = program.set(write, val)?
+
+				write_addr = resolve_write(w)?
+				new_program = program.set(write_addr, val)?
 
 				continue({ ..machine, program: new_program, input: new_input })
 			}
@@ -418,8 +427,8 @@ Machine := {
 				right = r.resolve(machine)?
 				val = if (left < right) 1 else 0
 
-				write = resolve_write(w)?
-				new_program = program.set(write, val)?
+				write_addr = resolve_write(w)?
+				new_program = program.set(write_addr, val)?
 
 				continue({ ..machine, program: new_program })
 			}
@@ -429,8 +438,8 @@ Machine := {
 				right = r.resolve(machine)?
 				val = if (left == right) 1 else 0
 
-				write = resolve_write(w)?
-				new_program = program.set(write, val)?
+				write_addr = resolve_write(w)?
+				new_program = program.set(write_addr, val)?
 
 				continue({ ..machine, program: new_program })
 			}

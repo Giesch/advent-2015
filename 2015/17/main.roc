@@ -3,12 +3,13 @@ import "./input.txt" as puzzle_input : Str
 Ok(parsed_nums) =
 	puzzle_input.trim().split_on("\n").map_try(U8.from_str)
 
+Ok(parsed_buckets) = to_buckets(parsed_nums)
+
 ## The puzzle input, converted into two SIMD vectors
 Buckets : { hi : U8x16, lo : U8x16, len : U64 }
 
 main! : List(Str) => Try({}, _)
 main! = |_args| {
-	Ok(parsed_buckets) = to_buckets(parsed_nums)
 	{ part_one, part_two } = solve(parsed_buckets)
 
 	echo!("Part One Total: ${part_one.to_str()}\n")
@@ -25,8 +26,9 @@ Ok(weights) =
 	powers_of_two.concat(powers_of_two)
 		|> U8x16.from_list
 
-# a selector for the top half, more significant bits
-# (the input list is little-endian; 255 means 'keep this lane/these bits')
+# a selector for the top half of a bucket, the more significant bits
+# (the input list is 'backwards', because of how we map to lanes)
+# in a selector context, 255 means 'use the bits from the first argument'
 Ok(upper_half) =
 	List.repeat(0, 8).concat(List.repeat(255, 8))
 		|> U8x16.from_list
